@@ -39,7 +39,9 @@ jobs:
             yes | sdkmanager --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Restaurar debug.keystore y entorno
+      - name: Restaurar configuracion de firma, Firebase y entorno
+        env:
+          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           chmod +x ./gradlew
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
@@ -55,6 +57,14 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON_SECRET" ] && [ ! -f app/google-services.json ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" > app/google-services.json
+          fi
+          if [ ! -f app/google-services.json ]; then
+            echo "ERROR: Falta app/google-services.json en el repositorio de GitHub (necesario para generar default_web_client_id y conectar Firebase)."
+            echo "Copia app/google-services.json desde AI Studio a la carpeta app/ en GitHub o configura el secreto GOOGLE_SERVICES_JSON."
+            exit 1
           fi
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
