@@ -1,11 +1,8 @@
-
 name: Compilar RPOST APK
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
 
 permissions:
   contents: read
@@ -19,27 +16,52 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
+      - name: Configurar Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-          cache: gradle
+          java-version: '21'
 
-      - name: Configurar Android SDK
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configurar Android SDK y licencias
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
-      - name: Instalar plataforma Android
+      - name: Aceptar licencias Android SDK
         run: |
-          sdkmanager --install "platforms;android-36.1" "build-tools;36.0.0" "platform-tools"
-          yes | sdkmanager --licenses
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -n "$SDK_DIR" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          else
+            yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          fi
 
-      - name: Compilar APK
+      - name: Restaurar debug.keystore y entorno
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -alias androiddebugkey \
+              -storepass android \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+
+      - name: Compilar APK
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
@@ -48,4 +70,3 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-          
